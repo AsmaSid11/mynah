@@ -84,6 +84,60 @@ export interface TranscribeError {
 }
 
 // ---------------------------------------------------------------------------
+// Persisted settings
+// ---------------------------------------------------------------------------
+
+export interface MynahSettings {
+  /** Working directory every command runs in. */
+  cwd: string
+}
+
+// ---------------------------------------------------------------------------
+// Intent parsing + safety (Phase 3)
+// ---------------------------------------------------------------------------
+
+export type RiskLevel = 'safe' | 'destructive'
+
+export type LlmProvider = 'sarvam' | 'ollama' | 'openai' | 'gemini'
+
+export interface LlmCapabilities {
+  sarvam: boolean
+  ollama: boolean
+  openai: boolean
+  gemini: boolean
+  /** Provider that will actually be used (null if none configured). */
+  preferred: LlmProvider | null
+  /** Model id for the preferred provider. */
+  model: string | null
+  /** Whether all-safe plans execute without confirmation. */
+  autoRunSafe: boolean
+}
+
+export interface PlannedCommand {
+  /** Shell command line, ready to execute. */
+  command: string
+  /** Final risk after heuristic escalation in the main process. */
+  riskLevel: RiskLevel
+  /** Why it was flagged destructive (null when safe). */
+  reason: string | null
+  /** Short natural-language description from the model. */
+  explanation?: string
+}
+
+export interface IntentPlan {
+  /** The transcript / typed text that produced this plan. */
+  input: string
+  commands: PlannedCommand[]
+  provider: LlmProvider
+  model: string
+  latencyMs: number
+  /** Model-supplied note, e.g. when it could not map the request. */
+  notes?: string
+  /** True when any command needs explicit confirmation. */
+  requiresConfirmation: boolean
+}
+
+// ---------------------------------------------------------------------------
 // IPC channel names (renderer <-> main)
 // ---------------------------------------------------------------------------
 
@@ -100,7 +154,19 @@ export const IPC = {
   /** Renderer -> main: transcribe WAV audio. */
   transcribe: 'mynah:transcribe',
   /** Renderer -> main: query which STT engines are configured. */
-  sttCapabilities: 'mynah:stt-capabilities'
+  sttCapabilities: 'mynah:stt-capabilities',
+  /** Renderer -> main: turn natural language into a verified command plan. */
+  planIntent: 'mynah:plan-intent',
+  /** Renderer -> main: query which LLM providers are configured. */
+  llmCapabilities: 'mynah:llm-capabilities',
+  /** Renderer -> main: read persisted settings. */
+  getSettings: 'mynah:get-settings',
+  /** Renderer -> main: set the working directory. */
+  setWorkingDirectory: 'mynah:set-working-directory',
+  /** Renderer -> main: open a native folder picker. */
+  pickWorkingDirectory: 'mynah:pick-working-directory',
+  /** Main -> renderer: settings changed (e.g. after a `cd`). */
+  settingsChanged: 'mynah:settings-changed'
 } as const
 
 // ---------------------------------------------------------------------------
@@ -122,5 +188,17 @@ export interface MynahApi {
   transcribe(audio: ArrayBuffer): Promise<TranscribeResult>
   /** Which STT backends are available with the current config. */
   getSttCapabilities(): Promise<SttCapabilities>
+  /** Convert natural language (English/Hindi/Hinglish) into a safety-checked plan. */
+  planIntent(input: string): Promise<IntentPlan>
+  /** Which LLM providers are available with the current config. */
+  getLlmCapabilities(): Promise<LlmCapabilities>
+  /** Current persisted settings (working directory). */
+  getSettings(): Promise<MynahSettings>
+  /** Change the working directory; rejects if the path is not a directory. */
+  setWorkingDirectory(path: string): Promise<MynahSettings>
+  /** Open a native folder picker; resolves to null when cancelled. */
+  pickWorkingDirectory(): Promise<MynahSettings | null>
+  /** Subscribe to settings changes. Returns an unsubscribe function. */
+  onSettingsChanged(callback: (settings: MynahSettings) => void): () => void
   platform: string
 }

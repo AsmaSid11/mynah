@@ -2,7 +2,10 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
   type DaemonEvent,
+  type IntentPlan,
+  type LlmCapabilities,
   type MynahApi,
+  type MynahSettings,
   type SttCapabilities,
   type TranscribeResult
 } from '../shared/types'
@@ -33,6 +36,25 @@ const api: MynahApi = {
 
   getSttCapabilities: () =>
     ipcRenderer.invoke(IPC.sttCapabilities) as Promise<SttCapabilities>,
+
+  planIntent: (input) => ipcRenderer.invoke(IPC.planIntent, input) as Promise<IntentPlan>,
+
+  getLlmCapabilities: () =>
+    ipcRenderer.invoke(IPC.llmCapabilities) as Promise<LlmCapabilities>,
+
+  getSettings: () => ipcRenderer.invoke(IPC.getSettings) as Promise<MynahSettings>,
+
+  setWorkingDirectory: (path) =>
+    ipcRenderer.invoke(IPC.setWorkingDirectory, path) as Promise<MynahSettings>,
+
+  pickWorkingDirectory: () =>
+    ipcRenderer.invoke(IPC.pickWorkingDirectory) as Promise<MynahSettings | null>,
+
+  onSettingsChanged: (callback) => {
+    const listener = (_event: IpcRendererEvent, settings: MynahSettings): void => callback(settings)
+    ipcRenderer.on(IPC.settingsChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.settingsChanged, listener)
+  },
 
   platform: process.platform
 }

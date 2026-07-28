@@ -1,34 +1,61 @@
 import type { CommandSession } from '../hooks/useSessions'
 import { formatDuration } from '../lib/ansi'
-import type { SttEngine } from '../../../shared/types'
+import type { LlmCapabilities, MynahSettings, SttEngine } from '../../../shared/types'
 
 interface StatusBarProps {
   runningCount: number
   lastFinished: CommandSession | undefined
   sttPreferred: SttEngine | null
+  llm: LlmCapabilities | null
+  settings: MynahSettings | null
+  onPickDirectory: () => void
+}
+
+/** Keeps long paths readable: C:\…\parent\leaf */
+function shortenPath(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  if (parts.length <= 2) return path
+  const root = /^[a-z]:$/i.test(parts[0]) ? `${parts[0]}\\` : ''
+  return `${root}…\\${parts.slice(-2).join('\\')}`
 }
 
 export function StatusBar({
   runningCount,
   lastFinished,
-  sttPreferred
+  sttPreferred,
+  llm,
+  settings,
+  onPickDirectory
 }: StatusBarProps): React.JSX.Element {
-  const shellLabel = window.mynah.platform === 'win32' ? 'POWERSHELL' : 'BASH/ZSH'
   const sttLabel = sttPreferred ? sttPreferred.toUpperCase() : 'NONE'
+  const llmLabel = llm?.preferred ? llm.preferred.toUpperCase() : 'NONE'
 
   return (
-    <footer className="flex items-center justify-between border-t border-white/5 bg-charcoal-900/70 px-4 py-1.5 text-[10px] tracking-[0.15em]">
-      <div className="flex items-center gap-4 text-white/30">
-        <span className="flex items-center gap-1.5">
+    <footer className="flex items-center justify-between gap-3 border-t border-white/5 bg-charcoal-900/70 px-4 py-1.5 text-[10px] tracking-[0.15em]">
+      <div className="flex min-w-0 items-center gap-4 text-white/30">
+        <span className="flex shrink-0 items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-mint" />
           DAEMON LIVE
         </span>
-        <span>SHELL // {shellLabel}</span>
-        <span className={sttPreferred ? 'text-cyan-term/70' : 'text-crimson/70'}>
+        <button
+          type="button"
+          onClick={onPickDirectory}
+          title={settings ? `${settings.cwd}\n\nClick to change · or type: cd <path>` : undefined}
+          className="no-drag min-w-0 max-w-[240px] shrink truncate text-left font-mono text-[10px] text-white/40 transition-colors hover:text-amber-glow"
+        >
+          {settings ? shortenPath(settings.cwd) : '…'}
+        </button>
+        <span className={`shrink-0 ${sttPreferred ? 'text-cyan-term/70' : 'text-crimson/70'}`}>
           STT // {sttLabel}
         </span>
+        <span
+          className={`shrink-0 ${llm?.preferred ? 'text-amber-glow/70' : 'text-crimson/70'}`}
+          title={llm?.model ?? undefined}
+        >
+          LLM // {llmLabel}
+        </span>
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-4">
         {runningCount > 0 && <span className="text-cyan-term">{runningCount} RUNNING</span>}
         {lastFinished && lastFinished.exitCode !== undefined && (
           <span className={lastFinished.exitCode === 0 ? 'text-mint' : 'text-crimson'}>

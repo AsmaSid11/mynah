@@ -5,11 +5,12 @@ import { useSessions } from './hooks/useSessions'
 
 export default function App(): React.JSX.Element {
   const [visible, setVisible] = useState(true)
-  const { sessions, run, kill, clear } = useSessions()
+  const { sessions, run, runSequence, kill, clear } = useSessions()
 
   useEffect(() => window.mynah.onVisibilityChange(setVisible), [])
 
-  // Escape dismisses the HUD (voice hook cancels recording first via capture).
+  // Escape dismisses the HUD. Voice capture and the command preview intercept
+  // Escape first (capture phase) so it cancels those instead.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setVisible(false)
@@ -20,7 +21,15 @@ export default function App(): React.JSX.Element {
 
   return (
     <AnimatePresence onExitComplete={() => window.mynah.hideWindow()}>
-      {visible && <HudShell sessions={sessions} onRun={run} onKill={kill} onClear={clear} />}
+      {visible && (
+        <HudShell
+          sessions={sessions}
+          onRun={run}
+          onRunSequence={runSequence}
+          onKill={kill}
+          onClear={clear}
+        />
+      )}
     </AnimatePresence>
   )
 }

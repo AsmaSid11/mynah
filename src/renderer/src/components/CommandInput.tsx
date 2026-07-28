@@ -1,4 +1,5 @@
-import { useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from 'react'
+import { detectInputMode, stripVerbatimPrefix } from '../../../shared/command-detect'
 
 export interface CommandInputHandle {
   setTranscript: (text: string) => void
@@ -7,6 +8,8 @@ export interface CommandInputHandle {
 
 interface CommandInputProps {
   onRun: (command: string) => void
+  /** Send natural language through the LLM intent layer instead of running it raw. */
+  onInterpret: (input: string) => void
   onClear: () => void
   /** Soften placeholder while voice is active. */
   listening?: boolean
@@ -27,11 +30,17 @@ function isArrowDown(event: React.KeyboardEvent): boolean {
 }
 
 export const CommandInput = forwardRef<CommandInputHandle, CommandInputProps>(
-  function CommandInput({ onRun, onClear, listening = false }, ref): React.JSX.Element {
+  function CommandInput(
+    { onRun, onInterpret, onClear, listening = false },
+    ref
+  ): React.JSX.Element {
     const [value, setValue] = useState('')
     const inputRef = useRef<HTMLInputElement>(null)
     const historyIndexRef = useRef(-1)
     const draftRef = useRef('')
+
+    /** Drives both the Enter behavior and the live hint on the right. */
+    const mode = useMemo(() => detectInputMode(value), [value])
 
     useEffect(() => {
       inputRef.current?.focus()
@@ -57,22 +66,45 @@ export const CommandInput = forwardRef<CommandInputHandle, CommandInputProps>(
       focus: () => inputRef.current?.focus()
     }))
 
-    const submit = (): void => {
-      const command = value.trim()
-      if (!command) return
-
-      if (command === 'clear' || command === 'cls') {
-        onClear()
-      } else {
-        onRun(command)
-        if (commandHistory[commandHistory.length - 1] !== command) {
-          commandHistory.push(command)
-        }
+    const remember = (command: string): void => {
+      if (commandHistory[commandHistory.length - 1] !== command) {
+        commandHistory.push(command)
       }
+    }
 
+    const reset = (): void => {
       historyIndexRef.current = -1
       draftRef.current = ''
       setValue('')
+    }
+
+    /** Enter: run verbatim if it looks like a command, otherwise interpret. */
+    const submit = (): void => {
+      const raw = value.trim()
+      if (!raw) return
+
+      if (raw === 'clear' || raw === 'cls') {
+        onClear()
+        reset()
+        return
+      }
+
+      remember(raw)
+      if (detectInputMode(raw) === 'intent') {
+        onInterpret(raw)
+      } else {
+        onRun(stripVerbatimPrefix(raw))
+      }
+      reset()
+    }
+
+    /** Ctrl+Enter: always interpret, even if it looks like a command. */
+    const forceInterpret = (): void => {
+      const raw = value.trim()
+      if (!raw) return
+      remember(raw)
+      onInterpret(stripVerbatimPrefix(raw))
+      reset()
     }
 
     const navigateHistory = (direction: -1 | 1): void => {
@@ -105,6 +137,12 @@ export const CommandInput = forwardRef<CommandInputHandle, CommandInputProps>(
       // Don't steal Ctrl+Space (push-to-talk) from the voice hook.
       if (event.code === 'Space' && event.ctrlKey) return
 
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        forceInterpret()
+        return
+      }
+
       if (event.key === 'Enter') {
         event.preventDefault()
         submit()
@@ -125,9 +163,17 @@ export const CommandInput = forwardRef<CommandInputHandle, CommandInputProps>(
       }
     }
 
+    const hint = !value.trim()
+      ? 'ENTER ↵'
+      : mode === 'intent'
+        ? 'ENTER ↵ INTERPRET'
+        : 'ENTER ↵ RUN'
+
     return (
       <div className="no-drag flex items-center gap-2.5 border-t border-white/5 bg-charcoal-900/50 px-4 py-3">
-        <span className="font-mono text-sm text-amber-glow">❯</span>
+        <span className={mode === 'intent' && value.trim() ? 'font-mono text-sm text-cyan-term' : 'font-mono text-sm text-amber-glow'}>
+          {mode === 'intent' && value.trim() ? '✦' : '❯'}
+        </span>
         <input
           ref={inputRef}
           autoFocus
@@ -142,13 +188,18 @@ export const CommandInput = forwardRef<CommandInputHandle, CommandInputProps>(
           }}
           onKeyDown={handleKeyDown}
           placeholder={
-            listening
-              ? 'listening…'
-              : 'git status · speak with mic / Ctrl+Space · or type…'
+            listening ? 'listening…' : 'git status · or just say what you want …'
           }
           className="flex-1 bg-transparent font-mono text-sm text-white/90 caret-amber-glow outline-none placeholder:text-white/20"
         />
-        <span className="text-[10px] tracking-[0.2em] text-white/20">ENTER ↵</span>
+        <span
+          className={[
+            'shrink-0 text-[10px] tracking-[0.2em]',
+            mode === 'intent' && value.trim() ? 'text-cyan-term/70' : 'text-white/20'
+          ].join(' ')}
+        >
+          {hint}
+        </span>
       </div>
     )
   }

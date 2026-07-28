@@ -1,8 +1,11 @@
 import { useRef } from 'react'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import type { CommandSession } from '../hooks/useSessions'
 import { useVoiceCapture } from '../hooks/useVoiceCapture'
+import { useIntent } from '../hooks/useIntent'
+import { useSettings } from '../hooks/useSettings'
 import { CommandInput, type CommandInputHandle } from './CommandInput'
+import { CommandPreview } from './CommandPreview'
 import { OutputStream } from './OutputStream'
 import { StatusBar } from './StatusBar'
 import { VoiceBar } from './VoiceBar'
@@ -10,15 +13,28 @@ import { VoiceBar } from './VoiceBar'
 interface HudShellProps {
   sessions: CommandSession[]
   onRun: (command: string) => void
+  onRunSequence: (commands: string[]) => void
   onKill: (id: string) => void
   onClear: () => void
 }
 
-export function HudShell({ sessions, onRun, onKill, onClear }: HudShellProps): React.JSX.Element {
+export function HudShell({
+  sessions,
+  onRun,
+  onRunSequence,
+  onKill,
+  onClear
+}: HudShellProps): React.JSX.Element {
   const inputRef = useRef<CommandInputHandle>(null)
+
+  const { settings, pickDirectory } = useSettings()
+  const intent = useIntent({ onExecute: onRunSequence })
+
   const voice = useVoiceCapture({
     onTranscript: (transcript) => {
+      // Show what was heard, then let the intent layer plan from it.
       inputRef.current?.setTranscript(transcript)
+      intent.interpret(transcript)
     }
   })
 
@@ -50,6 +66,39 @@ export function HudShell({ sessions, onRun, onKill, onClear }: HudShellProps): R
 
       <OutputStream sessions={sessions} onKill={onKill} />
 
+      <AnimatePresence initial={false}>
+        {intent.status === 'preview' && intent.plan && (
+          <CommandPreview
+            plan={intent.plan}
+            autoRunSafe={intent.capabilities?.autoRunSafe ?? true}
+            onApprove={intent.approve}
+            onCancel={intent.cancel}
+          />
+        )}
+      </AnimatePresence>
+
+      {intent.status === 'planning' && (
+        <div className="flex items-center gap-2 border-t border-white/5 px-4 py-1.5 text-[10px] tracking-[0.2em] text-cyan-term">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-term" />
+          INTERPRETING INTENT…
+        </div>
+      )}
+
+      {intent.status === 'error' && intent.error && (
+        <div className="flex items-center justify-between gap-3 border-t border-crimson/30 bg-crimson/5 px-4 py-1.5">
+          <span className="truncate text-[10px] tracking-[0.15em] text-crimson">
+            {intent.error}
+          </span>
+          <button
+            type="button"
+            onClick={intent.cancel}
+            className="shrink-0 rounded border border-white/15 px-2 py-0.5 text-[10px] tracking-[0.2em] text-white/50 hover:bg-white/5"
+          >
+            DISMISS
+          </button>
+        </div>
+      )}
+
       <VoiceBar
         status={voice.status}
         error={voice.error}
@@ -62,6 +111,7 @@ export function HudShell({ sessions, onRun, onKill, onClear }: HudShellProps): R
       <CommandInput
         ref={inputRef}
         onRun={onRun}
+        onInterpret={intent.interpret}
         onClear={onClear}
         listening={voice.status === 'recording'}
       />
@@ -70,6 +120,9 @@ export function HudShell({ sessions, onRun, onKill, onClear }: HudShellProps): R
         runningCount={runningCount}
         lastFinished={lastFinished}
         sttPreferred={voice.capabilities?.preferred ?? null}
+        llm={intent.capabilities}
+        settings={settings}
+        onPickDirectory={pickDirectory}
       />
     </motion.div>
   )

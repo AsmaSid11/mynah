@@ -13,7 +13,9 @@ export default defineConfig({
           // The execution daemon is bundled as a separate entry so it can be
           // forked as an Electron utilityProcess (and extracted to a
           // standalone daemon later without touching the renderer).
-          daemon: resolve(__dirname, 'src/daemon/index.ts')
+          daemon: resolve(__dirname, 'src/daemon/index.ts'),
+          // Exposes internals to scripts/*-smoke.cjs without booting the app.
+          'test-api': resolve(__dirname, 'src/main/test-api.ts')
         }
       }
     }

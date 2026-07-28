@@ -2,9 +2,10 @@ import { config as loadDotenv } from 'dotenv'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import type { SttEngine } from '../shared/types'
+import type { LlmProvider, SttEngine } from '../shared/types'
 
 export type SttEnginePreference = SttEngine | 'auto'
+export type LlmProviderPreference = LlmProvider | 'auto'
 
 export interface AppConfig {
   sarvamApiKey: string | null
@@ -12,6 +13,17 @@ export interface AppConfig {
   sttEngine: SttEnginePreference
   /** Override root that contains bin/ and models/ for whisper.cpp. */
   whisperDir: string
+  /** auto | sarvam | ollama | openai | gemini */
+  llmProvider: LlmProviderPreference
+  /** Explicit model id; null means provider default. */
+  llmModel: string | null
+  llmTimeoutMs: number
+  ollamaHost: string
+  openaiApiKey: string | null
+  openaiBaseUrl: string
+  geminiApiKey: string | null
+  /** Auto-execute plans where every command is classified safe. */
+  autoRunSafe: boolean
 }
 
 function resolveEnvPath(): string | null {
@@ -35,6 +47,14 @@ function defaultWhisperDir(): string {
   return join(process.cwd(), 'resources', 'whisper')
 }
 
+function parseBoolean(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined) return fallback
+  const normalized = value.trim().toLowerCase()
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false
+  return fallback
+}
+
 let cached: AppConfig | null = null
 
 export function loadConfig(): AppConfig {
@@ -55,11 +75,26 @@ export function loadConfig(): AppConfig {
   const sttEngine: SttEnginePreference =
     engineRaw === 'sarvam' || engineRaw === 'whisper' ? engineRaw : 'auto'
 
+  const providerRaw = (process.env.MYNAH_LLM_PROVIDER ?? 'auto').toLowerCase()
+  const llmProvider: LlmProviderPreference = (
+    ['sarvam', 'ollama', 'openai', 'gemini'] as string[]
+  ).includes(providerRaw)
+    ? (providerRaw as LlmProvider)
+    : 'auto'
+
   const key = process.env.SARVAM_API_KEY?.trim() || null
   cached = {
     sarvamApiKey: key,
     sttEngine,
-    whisperDir: defaultWhisperDir()
+    whisperDir: defaultWhisperDir(),
+    llmProvider,
+    llmModel: process.env.MYNAH_LLM_MODEL?.trim() || null,
+    llmTimeoutMs: Number(process.env.MYNAH_LLM_TIMEOUT_MS ?? 20_000),
+    ollamaHost: process.env.OLLAMA_HOST?.trim() || 'http://127.0.0.1:11434',
+    openaiApiKey: process.env.OPENAI_API_KEY?.trim() || null,
+    openaiBaseUrl: process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1',
+    geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
+    autoRunSafe: parseBoolean(process.env.MYNAH_AUTORUN_SAFE, true)
   }
 
   console.log(

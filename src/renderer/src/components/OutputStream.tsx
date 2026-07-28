@@ -80,6 +80,11 @@ function SessionBlock({
           <span className="text-[10px] tracking-[0.2em] text-mint/70">RUNNING</span>
         </div>
       )}
+      {session.abortedSequence && (
+        <div className="mt-2 text-[10px] tracking-[0.2em] text-crimson/80">
+          REMAINING PLAN STEPS CANCELLED
+        </div>
+      )}
     </div>
   )
 }
