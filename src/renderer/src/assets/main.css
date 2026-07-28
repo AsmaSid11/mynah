@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+@theme {
+  /* Mynah cyber-minimalist palette */
+  --color-charcoal-950: #0b0c10;
+  --color-charcoal-900: #12131c;
+  --color-charcoal-800: #1a1c28;
+  --color-amber-glow: #ffb800;
+  --color-cyan-term: #00e5ff;
+  --color-mint: #00f5a0;
+  --color-crimson: #ff4d4d;
+
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Frameless window drag handles */
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Thin amber scrollbar */
+*::-webkit-scrollbar {
+  width: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(255 184 0 / 0.22);
+  border-radius: 3px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 184 0 / 0.45);
+}
