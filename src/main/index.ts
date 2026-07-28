@@ -3,7 +3,10 @@ import { HudWindow } from './window'
 import { createTray } from './tray'
 import { registerHotkey, unregisterHotkeys, HOTKEY } from './hotkey'
 import { DaemonBridge } from './daemon-bridge'
-import { IPC, type RunCommandRequest } from '../shared/types'
+import { grantMediaPermissions } from './permissions'
+import { loadConfig } from './config'
+import { getSttCapabilities, transcribeAudio } from './stt'
+import { IPC, type RunCommandRequest, type TranscribeResult } from '../shared/types'
 
 const hud = new HudWindow()
 
@@ -19,6 +22,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     app.setAppUserModelId('dev.mynah.app')
+    loadConfig()
+    grantMediaPermissions()
 
     daemon.start()
     hud.create()
@@ -37,9 +42,32 @@ if (!app.requestSingleInstanceLock()) {
       daemon.send({ type: 'kill', id })
     })
     ipcMain.on(IPC.hideWindow, () => hud.finalizeHide())
+    ipcMain.on(IPC.recording, (_event, recording: boolean) => {
+      hud.setRecording(Boolean(recording))
+    })
+
+    ipcMain.handle(IPC.sttCapabilities, () => getSttCapabilities())
+
+    ipcMain.handle(IPC.transcribe, async (_event, audio: ArrayBuffer | Uint8Array | Buffer): Promise<TranscribeResult> => {
+      let bytes: ArrayBuffer
+      if (audio instanceof ArrayBuffer) {
+        bytes = audio
+      } else if (Buffer.isBuffer(audio) || audio instanceof Uint8Array) {
+        bytes = audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength) as ArrayBuffer
+      } else {
+        throw new Error('Empty audio payload')
+      }
+      if (bytes.byteLength === 0) throw new Error('Empty audio payload')
+      return transcribeAudio(bytes)
+    })
 
     // Show the HUD on first launch so the user sees it exists.
     hud.show()
+
+    const caps = getSttCapabilities()
+    console.log(
+      `[mynah] STT engines — sarvam: ${caps.sarvam}, whisper: ${caps.whisper}, preferred: ${caps.preferred ?? 'none'}`
+    )
   })
 }
 

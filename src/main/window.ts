@@ -18,6 +18,8 @@ const HIDE_ANIMATION_TIMEOUT_MS = 450
 export class HudWindow {
   private win: BrowserWindow | null = null
   private hideTimer: NodeJS.Timeout | null = null
+  /** When true, blur must not auto-hide (voice capture is active). */
+  private recording = false
 
   create(): BrowserWindow {
     const { workArea } = screen.getPrimaryDisplay()
@@ -47,9 +49,14 @@ export class HudWindow {
     this.win.setAlwaysOnTop(true, 'pop-up-menu')
 
     // Auto-hide when the HUD loses focus, launcher-style. Skipped while
-    // devtools are focused so development isn't infuriating.
+    // recording (OS mic prompt / focus loss) or when DevTools are focused.
     this.win.on('blur', () => {
-      if (this.win && !this.win.webContents.isDevToolsFocused() && this.win.isVisible()) {
+      if (
+        this.win &&
+        !this.recording &&
+        !this.win.webContents.isDevToolsFocused() &&
+        this.win.isVisible()
+      ) {
         this.requestHide()
       }
     })
@@ -99,6 +106,10 @@ export class HudWindow {
     } else {
       this.show()
     }
+  }
+
+  setRecording(recording: boolean): void {
+    this.recording = recording
   }
 
   private cancelHideTimer(): void {

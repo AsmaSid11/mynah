@@ -52,6 +52,38 @@ export interface CommandErrorEvent {
 export type DaemonEvent = OutputChunkEvent | CommandExitEvent | CommandErrorEvent
 
 // ---------------------------------------------------------------------------
+// Speech-to-text (Phase 2)
+// ---------------------------------------------------------------------------
+
+export type SttEngine = 'sarvam' | 'whisper'
+
+export interface SttCapabilities {
+  sarvam: boolean
+  whisper: boolean
+  /** Preferred engine given current config (null if none available). */
+  preferred: SttEngine | null
+}
+
+export interface TranscribeRequest {
+  /** WAV bytes (16-bit PCM mono @ 16 kHz preferred). */
+  audio: ArrayBuffer
+  /** Hint filename for multipart upload. */
+  mimeType?: string
+}
+
+export interface TranscribeResult {
+  transcript: string
+  engine: SttEngine
+  languageCode?: string | null
+  durationMs: number
+}
+
+export interface TranscribeError {
+  message: string
+  engine?: SttEngine | null
+}
+
+// ---------------------------------------------------------------------------
 // IPC channel names (renderer <-> main)
 // ---------------------------------------------------------------------------
 
@@ -62,7 +94,13 @@ export const IPC = {
   /** Renderer -> main: exit animation finished, actually hide the window. */
   hideWindow: 'mynah:hide-window',
   /** Main -> renderer: window visibility intent changed (true = shown, false = start exit animation). */
-  visibility: 'mynah:visibility'
+  visibility: 'mynah:visibility',
+  /** Renderer -> main: voice recording active (suppresses blur-to-hide). */
+  recording: 'mynah:recording',
+  /** Renderer -> main: transcribe WAV audio. */
+  transcribe: 'mynah:transcribe',
+  /** Renderer -> main: query which STT engines are configured. */
+  sttCapabilities: 'mynah:stt-capabilities'
 } as const
 
 // ---------------------------------------------------------------------------
@@ -78,5 +116,11 @@ export interface MynahApi {
   hideWindow(): void
   /** Subscribe to visibility intents from the main process. Returns an unsubscribe function. */
   onVisibilityChange(callback: (visible: boolean) => void): () => void
+  /** Keep the HUD open while the mic is hot (blocks blur-to-hide). */
+  setRecording(recording: boolean): void
+  /** Transcribe a WAV ArrayBuffer via Sarvam (cloud) or Whisper.cpp (offline). */
+  transcribe(audio: ArrayBuffer): Promise<TranscribeResult>
+  /** Which STT backends are available with the current config. */
+  getSttCapabilities(): Promise<SttCapabilities>
   platform: string
 }

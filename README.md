@@ -1,30 +1,44 @@
 # Mynah
 
-Voice-operated terminal co-pilot for developers. Speak (or for now, type) commands in a floating tactical HUD and watch them execute through a real PTY — output streamed live.
+Voice-operated terminal co-pilot for developers. Speak or type commands in a floating tactical HUD and watch them execute through a real PTY — output streamed live.
 
-**Phase 1 (current):** HUD shell + PTY execution daemon. Voice, STT, intent parsing, safety guardrails, TTS and history arrive in later phases.
+**Phase 2 (current):** HUD + PTY daemon + mic capture, live waveform, Sarvam AI / Whisper.cpp STT. Intent parsing, safety guardrails, TTS and history arrive in later phases.
 
 ## Stack
 
 - Electron + electron-vite (main / preload / renderer / daemon entries)
 - React 19, TypeScript, Tailwind CSS v4, Framer Motion
-- node-pty (prebuilt N-API binaries; ConPTY on Windows) running in an isolated Electron `utilityProcess`
+- node-pty (ConPTY on Windows) in an isolated Electron `utilityProcess`
+- STT: Sarvam AI `saaras:v3` (codemix) + Whisper.cpp offline fallback
 
 ## Getting started
 
 ```bash
 npm install
+cp .env.example .env   # then add SARVAM_API_KEY if you have one
+npm run setup:whisper  # optional offline STT (~150 MB download, Windows)
 npm run dev
 ```
 
-The HUD appears centered near the top of the screen and Mynah sits in the system tray.
+You need **at least one** STT engine:
 
-- **Alt+Space** — toggle the HUD from anywhere
-- **Enter** — execute the typed command
-- **Esc** — dismiss the HUD (it keeps running in the tray)
-- **Up/Down** — command history
-- `clear` / `cls` — clear finished sessions from the scrollback
-- **KILL** button — terminate a running command
+1. **Sarvam (recommended for Hinglish)** — put `SARVAM_API_KEY` in `.env` from [dashboard.sarvam.ai](https://dashboard.sarvam.ai)
+2. **Whisper offline** — `npm run setup:whisper`
+
+The status bar shows `STT // SARVAM`, `WHISPER`, or `NONE`.
+
+## Controls
+
+| Shortcut | Action |
+| --- | --- |
+| **Alt+Space** | Toggle HUD |
+| **Ctrl+Space** (hold) | Push-to-talk |
+| **Mic button** | Toggle recording |
+| **Enter** | Run command / transcript in the input |
+| **Esc** | Dismiss HUD (cancels recording if active) |
+| **Up/Down** | Command history |
+
+Voice flow: record → waveform → transcript lands in the input → edit if needed → Enter to run. (Phase 3 will parse intent into shell commands automatically.)
 
 ## Scripts
 
@@ -33,17 +47,18 @@ The HUD appears centered near the top of the screen and Mynah sits in the system
 | `npm run dev` | Run with hot reload |
 | `npm run build` | Production build to `out/` |
 | `npm run typecheck` | Typecheck all processes |
+| `npm run setup:whisper` | Download whisper.cpp CLI + ggml-base model |
 | `npx electron scripts/daemon-smoke.cjs` | Automated daemon smoke test (build first) |
 
 ## Architecture
 
 ```
 src/
-  shared/    Typed message contracts (single source of truth for IPC)
-  main/      App lifecycle, HUD window, tray, global hotkey, daemon bridge
-  daemon/    PTY execution daemon (utilityProcess; swappable for a standalone daemon later)
-  preload/   contextBridge exposing window.mynah to the renderer
-  renderer/  React HUD: command input, streaming output, status bar
+  shared/    Typed IPC / STT contracts
+  main/      HUD window, tray, hotkey, daemon bridge, STT router (Sarvam + Whisper)
+  daemon/    PTY execution daemon
+  preload/   contextBridge → window.mynah
+  renderer/  React HUD: waveform, voice bar, command input, output stream
 ```
 
-Each command runs in its own short-lived PTY (`powershell.exe -NoLogo -NoProfile -Command …` on Windows, `$SHELL -lc …` elsewhere), so sessions are isolated and exit codes unambiguous. The daemon speaks only the `DaemonRequest` / `DaemonEvent` protocol defined in `src/shared/types.ts`.
+STT runs in the **main process** so API keys never enter the renderer. Audio is captured in the renderer (Web Audio), encoded as 16 kHz mono WAV, and sent over IPC for transcription.

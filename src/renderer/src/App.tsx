@@ -9,7 +9,7 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => window.mynah.onVisibilityChange(setVisible), [])
 
-  // Escape dismisses the HUD (plays exit animation, then hides the window).
+  // Escape dismisses the HUD (voice hook cancels recording first via capture).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setVisible(false)

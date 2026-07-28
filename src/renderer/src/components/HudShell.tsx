@@ -1,8 +1,11 @@
+import { useRef } from 'react'
 import { motion } from 'framer-motion'
 import type { CommandSession } from '../hooks/useSessions'
-import { CommandInput } from './CommandInput'
+import { useVoiceCapture } from '../hooks/useVoiceCapture'
+import { CommandInput, type CommandInputHandle } from './CommandInput'
 import { OutputStream } from './OutputStream'
 import { StatusBar } from './StatusBar'
+import { VoiceBar } from './VoiceBar'
 
 interface HudShellProps {
   sessions: CommandSession[]
@@ -12,6 +15,13 @@ interface HudShellProps {
 }
 
 export function HudShell({ sessions, onRun, onKill, onClear }: HudShellProps): React.JSX.Element {
+  const inputRef = useRef<CommandInputHandle>(null)
+  const voice = useVoiceCapture({
+    onTranscript: (transcript) => {
+      inputRef.current?.setTranscript(transcript)
+    }
+  })
+
   const runningCount = sessions.filter((s) => s.status === 'running').length
   const lastFinished = [...sessions].reverse().find((s) => s.status !== 'running')
 
@@ -33,16 +43,34 @@ export function HudShell({ sessions, onRun, onKill, onClear }: HudShellProps): R
           <span className="text-[10px] tracking-[0.2em] text-white/30">VOICE COMMAND DESK</span>
         </div>
         <div className="flex items-center gap-3 text-[10px] tracking-[0.15em] text-white/30">
-          <span>ESC TO DISMISS</span>
+          <span>CTRL+SPACE MIC</span>
           <span className="text-amber-glow/60">ALT+SPACE</span>
         </div>
       </header>
 
       <OutputStream sessions={sessions} onKill={onKill} />
 
-      <CommandInput onRun={onRun} onClear={onClear} />
+      <VoiceBar
+        status={voice.status}
+        error={voice.error}
+        engine={voice.engine}
+        capabilities={voice.capabilities}
+        analyser={voice.analyser}
+        onToggle={voice.toggle}
+      />
 
-      <StatusBar runningCount={runningCount} lastFinished={lastFinished} />
+      <CommandInput
+        ref={inputRef}
+        onRun={onRun}
+        onClear={onClear}
+        listening={voice.status === 'recording'}
+      />
+
+      <StatusBar
+        runningCount={runningCount}
+        lastFinished={lastFinished}
+        sttPreferred={voice.capabilities?.preferred ?? null}
+      />
     </motion.div>
   )
 }

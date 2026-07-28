@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type DaemonEvent, type MynahApi } from '../shared/types'
+import {
+  IPC,
+  type DaemonEvent,
+  type MynahApi,
+  type SttCapabilities,
+  type TranscribeResult
+} from '../shared/types'
 
 const api: MynahApi = {
   runCommand: (id, command) => ipcRenderer.send(IPC.runCommand, id, command),
@@ -20,6 +26,13 @@ const api: MynahApi = {
     ipcRenderer.on(IPC.visibility, listener)
     return () => ipcRenderer.removeListener(IPC.visibility, listener)
   },
+
+  setRecording: (recording) => ipcRenderer.send(IPC.recording, recording),
+
+  transcribe: (audio) => ipcRenderer.invoke(IPC.transcribe, audio) as Promise<TranscribeResult>,
+
+  getSttCapabilities: () =>
+    ipcRenderer.invoke(IPC.sttCapabilities) as Promise<SttCapabilities>,
 
   platform: process.platform
 }
