@@ -4,14 +4,12 @@ import type { IntentPlan } from '../../../shared/types'
 
 interface CommandPreviewProps {
   plan: IntentPlan
-  /** When true, all-safe plans run themselves after a short grace period. */
   autoRunSafe: boolean
   onApprove: () => void
   onCancel: () => void
 }
 
-/** Grace period before auto-running a safe plan, so the preview is readable. */
-const AUTORUN_DELAY_MS = 1600
+const AUTORUN_DELAY_MS = 2000
 
 export function CommandPreview({
   plan,
@@ -22,6 +20,8 @@ export function CommandPreview({
   const blocked = plan.requiresConfirmation
   const autoRunning = autoRunSafe && !blocked
   const [remaining, setRemaining] = useState(AUTORUN_DELAY_MS)
+  const [paused, setPaused] = useState(false)
+  const remainingRef = useRef(AUTORUN_DELAY_MS)
 
   const onApproveRef = useRef(onApprove)
   onApproveRef.current = onApprove
@@ -29,22 +29,24 @@ export function CommandPreview({
   onCancelRef.current = onCancel
 
   useEffect(() => {
-    if (!autoRunning) return
-    const startedAt = Date.now()
+    remainingRef.current = AUTORUN_DELAY_MS
+    setRemaining(AUTORUN_DELAY_MS)
+    setPaused(false)
+  }, [plan])
+
+  useEffect(() => {
+    if (!autoRunning || paused) return
     const tick = setInterval(() => {
-      const left = AUTORUN_DELAY_MS - (Date.now() - startedAt)
-      if (left <= 0) {
+      remainingRef.current = Math.max(0, remainingRef.current - 50)
+      setRemaining(remainingRef.current)
+      if (remainingRef.current <= 0) {
         clearInterval(tick)
-        setRemaining(0)
         onApproveRef.current()
-      } else {
-        setRemaining(left)
       }
     }, 50)
     return () => clearInterval(tick)
-  }, [autoRunning, plan])
+  }, [autoRunning, paused, plan])
 
-  // Capture phase so Esc cancels the plan instead of dismissing the whole HUD.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
@@ -73,6 +75,8 @@ export function CommandPreview({
       animate={{ opacity: 1, height: 'auto' }}
       exit={{ opacity: 0, height: 0 }}
       transition={{ duration: 0.16, ease: 'easeOut' }}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
     >
       <div className="flex items-center justify-between px-4 pt-2.5">
         <div className="flex items-center gap-2 text-[10px] tracking-[0.2em]">
@@ -132,7 +136,9 @@ export function CommandPreview({
           {blocked
             ? 'CTRL+ENTER TO RUN ANYWAY · ESC TO CANCEL'
             : autoRunning
-              ? 'AUTO-RUNNING SAFE PLAN · ESC TO CANCEL'
+              ? paused
+                ? 'PAUSED · MOVE AWAY TO RESUME · ESC TO CANCEL'
+                : 'AUTO-RUNNING · HOVER TO PAUSE · ESC TO CANCEL'
               : 'CTRL+ENTER TO RUN · ESC TO CANCEL'}
         </span>
         <div className="flex items-center gap-2">

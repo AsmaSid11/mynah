@@ -25,6 +25,16 @@ export interface KillCommandRequest {
 
 export type DaemonRequest = RunCommandRequest | KillCommandRequest
 
+/** Optional metadata the renderer attaches so the activity log is richer. */
+export interface RunMeta {
+  batchId?: string
+  input?: string
+  riskLevel?: RiskLevel
+  explanation?: string
+  provider?: string
+  model?: string
+}
+
 // ---------------------------------------------------------------------------
 // Events flowing daemon -> main -> renderer
 // ---------------------------------------------------------------------------
@@ -64,23 +74,11 @@ export interface SttCapabilities {
   preferred: SttEngine | null
 }
 
-export interface TranscribeRequest {
-  /** WAV bytes (16-bit PCM mono @ 16 kHz preferred). */
-  audio: ArrayBuffer
-  /** Hint filename for multipart upload. */
-  mimeType?: string
-}
-
 export interface TranscribeResult {
   transcript: string
   engine: SttEngine
   languageCode?: string | null
   durationMs: number
-}
-
-export interface TranscribeError {
-  message: string
-  engine?: SttEngine | null
 }
 
 // ---------------------------------------------------------------------------
@@ -90,6 +88,10 @@ export interface TranscribeError {
 export interface MynahSettings {
   /** Working directory every command runs in. */
   cwd: string
+  /** When true, TTS synthesizes but does not play. */
+  ttsMuted: boolean
+  /** Master switch for spoken confirmations. */
+  ttsEnabled: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -138,6 +140,60 @@ export interface IntentPlan {
 }
 
 // ---------------------------------------------------------------------------
+// TTS + activity log (Phase 4)
+// ---------------------------------------------------------------------------
+
+export interface TtsCapabilities {
+  available: boolean
+  engine: 'sarvam' | null
+  speaker: string | null
+  muted: boolean
+  enabled: boolean
+}
+
+export interface SpeakResult {
+  text: string
+  /** True when the OS sound API finished playing the clip. */
+  played: boolean
+  durationMs: number
+  bytes: number
+}
+
+export type ActivityStatus = 'success' | 'failed' | 'error' | 'cancelled'
+
+export interface ActivityEntry {
+  id: string
+  batchId: string | null
+  createdAt: number
+  kind: 'command' | 'intent'
+  input: string | null
+  command: string | null
+  riskLevel: RiskLevel | null
+  explanation: string | null
+  cwd: string
+  exitCode: number | null
+  durationMs: number | null
+  status: ActivityStatus
+  provider: string | null
+  model: string | null
+  notes: string | null
+  spokenSummary: string | null
+  outputPreview: string | null
+}
+
+export interface ActivityQuery {
+  search?: string
+  status?: ActivityStatus | 'all'
+  limit?: number
+  offset?: number
+}
+
+export interface ActivityPage {
+  entries: ActivityEntry[]
+  total: number
+}
+
+// ---------------------------------------------------------------------------
 // IPC channel names (renderer <-> main)
 // ---------------------------------------------------------------------------
 
@@ -145,28 +201,28 @@ export const IPC = {
   runCommand: 'mynah:run-command',
   killCommand: 'mynah:kill-command',
   daemonEvent: 'mynah:daemon-event',
-  /** Renderer -> main: exit animation finished, actually hide the window. */
   hideWindow: 'mynah:hide-window',
-  /** Main -> renderer: window visibility intent changed (true = shown, false = start exit animation). */
   visibility: 'mynah:visibility',
-  /** Renderer -> main: voice recording active (suppresses blur-to-hide). */
   recording: 'mynah:recording',
-  /** Renderer -> main: transcribe WAV audio. */
   transcribe: 'mynah:transcribe',
-  /** Renderer -> main: query which STT engines are configured. */
   sttCapabilities: 'mynah:stt-capabilities',
-  /** Renderer -> main: turn natural language into a verified command plan. */
   planIntent: 'mynah:plan-intent',
-  /** Renderer -> main: query which LLM providers are configured. */
   llmCapabilities: 'mynah:llm-capabilities',
-  /** Renderer -> main: read persisted settings. */
   getSettings: 'mynah:get-settings',
-  /** Renderer -> main: set the working directory. */
   setWorkingDirectory: 'mynah:set-working-directory',
-  /** Renderer -> main: open a native folder picker. */
   pickWorkingDirectory: 'mynah:pick-working-directory',
-  /** Main -> renderer: settings changed (e.g. after a `cd`). */
-  settingsChanged: 'mynah:settings-changed'
+  settingsChanged: 'mynah:settings-changed',
+  /** Renderer -> main: synthesize speech (returns audio for local playback). */
+  speak: 'mynah:speak',
+  ttsCapabilities: 'mynah:tts-capabilities',
+  setTtsMuted: 'mynah:set-tts-muted',
+  /** Renderer -> main: query the activity log. */
+  queryActivity: 'mynah:query-activity',
+  /** Renderer -> main: delete one / clear all activity rows. */
+  deleteActivity: 'mynah:delete-activity',
+  clearActivity: 'mynah:clear-activity',
+  /** Main -> renderer: a new activity row was written. */
+  activityChanged: 'mynah:activity-changed'
 } as const
 
 // ---------------------------------------------------------------------------
@@ -174,31 +230,26 @@ export const IPC = {
 // ---------------------------------------------------------------------------
 
 export interface MynahApi {
-  runCommand(id: string, command: string): void
+  runCommand(id: string, command: string, meta?: RunMeta): void
   killCommand(id: string): void
-  /** Subscribe to daemon events. Returns an unsubscribe function. */
   onDaemonEvent(callback: (event: DaemonEvent) => void): () => void
-  /** Tell the main process the exit animation completed and the window can hide. */
   hideWindow(): void
-  /** Subscribe to visibility intents from the main process. Returns an unsubscribe function. */
   onVisibilityChange(callback: (visible: boolean) => void): () => void
-  /** Keep the HUD open while the mic is hot (blocks blur-to-hide). */
   setRecording(recording: boolean): void
-  /** Transcribe a WAV ArrayBuffer via Sarvam (cloud) or Whisper.cpp (offline). */
   transcribe(audio: ArrayBuffer): Promise<TranscribeResult>
-  /** Which STT backends are available with the current config. */
   getSttCapabilities(): Promise<SttCapabilities>
-  /** Convert natural language (English/Hindi/Hinglish) into a safety-checked plan. */
   planIntent(input: string): Promise<IntentPlan>
-  /** Which LLM providers are available with the current config. */
   getLlmCapabilities(): Promise<LlmCapabilities>
-  /** Current persisted settings (working directory). */
   getSettings(): Promise<MynahSettings>
-  /** Change the working directory; rejects if the path is not a directory. */
   setWorkingDirectory(path: string): Promise<MynahSettings>
-  /** Open a native folder picker; resolves to null when cancelled. */
   pickWorkingDirectory(): Promise<MynahSettings | null>
-  /** Subscribe to settings changes. Returns an unsubscribe function. */
   onSettingsChanged(callback: (settings: MynahSettings) => void): () => void
+  speak(text: string): Promise<SpeakResult | null>
+  getTtsCapabilities(): Promise<TtsCapabilities>
+  setTtsMuted(muted: boolean): Promise<MynahSettings>
+  queryActivity(query?: ActivityQuery): Promise<ActivityPage>
+  deleteActivity(id: string): Promise<void>
+  clearActivity(): Promise<void>
+  onActivityChanged(callback: () => void): () => void
   platform: string
 }

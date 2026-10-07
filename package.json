@@ -1,7 +1,7 @@
 {
   "name": "mynah",
   "version": "0.1.0",
-  "description": "Mynah — voice-operated terminal co-pilot. Phase 3: HUD + PTY daemon + STT + intent parsing with safety guardrails.",
+  "description": "Mynah — voice-operated terminal co-pilot. Phase 4: HUD + PTY + STT + intent + TTS + activity log.",
   "main": "./out/main/index.js",
   "license": "MIT",
   "scripts": {

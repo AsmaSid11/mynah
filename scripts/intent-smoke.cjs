@@ -91,7 +91,9 @@ const AS_COMMAND = [
   'cat package.json | findstr name',
   'echo hello',
   'pytest',
-  '!what is this'
+  '!what is this',
+  'git add aur',
+  'start .'
 ]
 
 /** Input that Enter should route through the LLM instead. */
@@ -105,7 +107,8 @@ const AS_INTENT = [
   'create a folder called testdir',
   "git commit karo 'fix auth bug' aur main pe push kardo",
   'is docker running?',
-  'remove the build folder please'
+  'remove the build folder please',
+  'start the server'
 ]
 
 async function main() {

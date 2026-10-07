@@ -9,26 +9,23 @@ export type LlmProviderPreference = LlmProvider | 'auto'
 
 export interface AppConfig {
   sarvamApiKey: string | null
-  /** auto | sarvam | whisper */
   sttEngine: SttEnginePreference
-  /** Override root that contains bin/ and models/ for whisper.cpp. */
   whisperDir: string
-  /** auto | sarvam | ollama | openai | gemini */
   llmProvider: LlmProviderPreference
-  /** Explicit model id; null means provider default. */
   llmModel: string | null
   llmTimeoutMs: number
   ollamaHost: string
   openaiApiKey: string | null
   openaiBaseUrl: string
   geminiApiKey: string | null
-  /** Auto-execute plans where every command is classified safe. */
   autoRunSafe: boolean
+  /** Master switch from .env (settings.ttsEnabled can still mute per-user). */
+  ttsEnabled: boolean
+  ttsSpeaker: string
+  ttsLanguage: string
 }
 
 function resolveEnvPath(): string | null {
-  // Prefer the project root in dev. app.getAppPath() can point at out/main
-  // under electron-vite, which has no .env.
   const candidates = [
     join(process.cwd(), '.env'),
     join(app.getAppPath(), '..', '..', '.env'),
@@ -43,7 +40,6 @@ function defaultWhisperDir(): string {
   if (app.isPackaged) {
     return join(process.resourcesPath, 'whisper')
   }
-  // Dev: always resolve from cwd so it works regardless of app.getAppPath().
   return join(process.cwd(), 'resources', 'whisper')
 }
 
@@ -62,7 +58,6 @@ export function loadConfig(): AppConfig {
 
   const envPath = resolveEnvPath()
   if (envPath) {
-    // override: true so a newly filled .env wins over empty shell vars
     const result = loadDotenv({ path: envPath, override: true })
     const loaded = result.parsed ? Object.keys(result.parsed).length : 0
     console.log(`[mynah] loaded .env from ${envPath} (${loaded} keys)`)
@@ -94,7 +89,10 @@ export function loadConfig(): AppConfig {
     openaiApiKey: process.env.OPENAI_API_KEY?.trim() || null,
     openaiBaseUrl: process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1',
     geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
-    autoRunSafe: parseBoolean(process.env.MYNAH_AUTORUN_SAFE, true)
+    autoRunSafe: parseBoolean(process.env.MYNAH_AUTORUN_SAFE, true),
+    ttsEnabled: parseBoolean(process.env.MYNAH_TTS_ENABLED, true),
+    ttsSpeaker: process.env.MYNAH_TTS_SPEAKER?.trim() || 'shubh',
+    ttsLanguage: process.env.MYNAH_TTS_LANGUAGE?.trim() || 'en-IN'
   }
 
   console.log(

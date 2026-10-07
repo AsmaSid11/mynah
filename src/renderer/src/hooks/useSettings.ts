@@ -4,6 +4,7 @@ import type { MynahSettings } from '../../../shared/types'
 export interface SettingsState {
   settings: MynahSettings | null
   pickDirectory: () => void
+  toggleMute: () => Promise<void>
 }
 
 export function useSettings(): SettingsState {
@@ -20,5 +21,10 @@ export function useSettings(): SettingsState {
     })
   }, [])
 
-  return { settings, pickDirectory }
+  const toggleMute = useCallback(async () => {
+    const next = await window.mynah.setTtsMuted(!(settings?.ttsMuted ?? false))
+    setSettings(next)
+  }, [settings?.ttsMuted])
+
+  return { settings, pickDirectory, toggleMute }
 }

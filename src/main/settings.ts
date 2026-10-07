@@ -4,28 +4,44 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { app } from 'electron'
 import type { MynahSettings } from '../shared/types'
 
+const DEFAULTS: MynahSettings = {
+  cwd: '',
+  ttsMuted: false,
+  ttsEnabled: true
+}
+
 /**
- * Small JSON-backed settings store in userData. Phase 1-3 only needs the
- * working directory, but this is where keybindings and preferences will live
- * once Phase 4 adds the SQLite-backed activity log.
+ * JSON-backed settings store in userData. Working directory + TTS preferences;
+ * the SQLite activity log holds command history separately.
  */
 class SettingsStore {
-  private settings: MynahSettings = { cwd: homedir() }
+  private settings: MynahSettings = { ...DEFAULTS, cwd: homedir() }
   private listeners = new Set<(settings: MynahSettings) => void>()
   private filePath: string | null = null
 
   load(): MynahSettings {
     this.filePath = join(app.getPath('userData'), 'settings.json')
+    const fallbackCwd = defaultWorkingDirectory()
 
     try {
       if (existsSync(this.filePath)) {
         const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<MynahSettings>
-        if (typeof parsed.cwd === 'string' && isUsableDirectory(parsed.cwd)) {
-          this.settings = { cwd: parsed.cwd }
+        const cwd =
+          typeof parsed.cwd === 'string' && isUsableDirectory(parsed.cwd)
+            ? parsed.cwd
+            : fallbackCwd
+        this.settings = {
+          cwd,
+          ttsMuted: Boolean(parsed.ttsMuted),
+          ttsEnabled: parsed.ttsEnabled !== false
         }
+      } else {
+        this.settings = { ...DEFAULTS, cwd: fallbackCwd }
+        this.persist()
       }
     } catch (error) {
       console.warn('[mynah] failed to read settings, using defaults:', error)
+      this.settings = { ...DEFAULTS, cwd: fallbackCwd }
     }
 
     return this.settings
@@ -48,15 +64,27 @@ class SettingsStore {
     if (!isUsableDirectory(resolved)) {
       throw new Error(`Not a directory: ${resolved}`)
     }
-    this.settings = { cwd: resolved }
-    this.persist()
-    for (const listener of this.listeners) listener(this.settings)
-    return this.settings
+    return this.patch({ cwd: resolved })
+  }
+
+  setTtsMuted(muted: boolean): MynahSettings {
+    return this.patch({ ttsMuted: muted })
+  }
+
+  setTtsEnabled(enabled: boolean): MynahSettings {
+    return this.patch({ ttsEnabled: enabled })
   }
 
   onChange(listener: (settings: MynahSettings) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  private patch(partial: Partial<MynahSettings>): MynahSettings {
+    this.settings = { ...this.settings, ...partial }
+    this.persist()
+    for (const listener of this.listeners) listener(this.settings)
+    return this.settings
   }
 
   private persist(): void {
@@ -68,6 +96,15 @@ class SettingsStore {
       console.warn('[mynah] failed to persist settings:', error)
     }
   }
+}
+
+/** Prefer the project folder in dev; fall back to the user's home. */
+function defaultWorkingDirectory(): string {
+  const candidates = [process.cwd()]
+  for (const candidate of candidates) {
+    if (isUsableDirectory(candidate)) return candidate
+  }
+  return homedir()
 }
 
 function isUsableDirectory(path: string): boolean {

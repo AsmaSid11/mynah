@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DaemonEvent } from '../../../shared/types'
+import type { DaemonEvent, IntentPlan, RunMeta } from '../../../shared/types'
 
 export type SessionStatus = 'running' | 'success' | 'failed' | 'error'
 
 export interface CommandSession {
   id: string
   command: string
-  /** Raw accumulated PTY output (ANSI intact; stripped at render time). */
   output: string
   status: SessionStatus
   exitCode?: number
   durationMs?: number
-  /** Set when a queued sequence was abandoned because this step failed. */
   abortedSequence?: boolean
+}
+
+export interface SequenceResult {
+  batchId: string
+  input?: string
+  commands: string[]
+  exitCodes: number[]
+  success: boolean
+  aborted: boolean
+  plan?: IntentPlan | null
 }
 
 function applyEvent(session: CommandSession, event: DaemonEvent): CommandSession {
@@ -33,26 +41,52 @@ function applyEvent(session: CommandSession, event: DaemonEvent): CommandSession
 
 export interface SessionsApi {
   sessions: CommandSession[]
-  run: (command: string) => void
-  /** Runs commands in order, stopping at the first non-zero exit. */
-  runSequence: (commands: string[]) => void
+  run: (command: string, meta?: RunMeta) => void
+  runSequence: (commands: string[], meta?: Omit<RunMeta, 'riskLevel' | 'explanation'> & { plan?: IntentPlan }) => void
   kill: (id: string) => void
   clear: () => void
 }
 
-export function useSessions(): SessionsApi {
-  const [sessions, setSessions] = useState<CommandSession[]>([])
-  /** Remaining commands of the active sequence, plus the id we're waiting on. */
-  const queueRef = useRef<{ pending: string[]; activeId: string | null }>({
-    pending: [],
-    activeId: null
-  })
+interface UseSessionsOptions {
+  onSequenceComplete?: (result: SequenceResult) => void
+}
 
-  const startCommand = useCallback((command: string): string => {
+export function useSessions(options: UseSessionsOptions = {}): SessionsApi {
+  const [sessions, setSessions] = useState<CommandSession[]>([])
+  const queueRef = useRef<{
+    pending: string[]
+    activeId: string | null
+    batchId: string
+    input?: string
+    commands: string[]
+    exitCodes: number[]
+    plan?: IntentPlan | null
+    metas: RunMeta[]
+  } | null>(null)
+
+  const onCompleteRef = useRef(options.onSequenceComplete)
+  onCompleteRef.current = options.onSequenceComplete
+
+  const startCommand = useCallback((command: string, meta?: RunMeta): string => {
     const id = crypto.randomUUID()
     setSessions((prev) => [...prev, { id, command, output: '', status: 'running' }])
-    window.mynah.runCommand(id, command)
+    window.mynah.runCommand(id, command, meta)
     return id
+  }, [])
+
+  const finishSequence = useCallback((success: boolean, aborted: boolean) => {
+    const queue = queueRef.current
+    if (!queue) return
+    onCompleteRef.current?.({
+      batchId: queue.batchId,
+      input: queue.input,
+      commands: queue.commands,
+      exitCodes: [...queue.exitCodes],
+      success,
+      aborted,
+      plan: queue.plan
+    })
+    queueRef.current = null
   }, [])
 
   useEffect(() => {
@@ -62,14 +96,23 @@ export function useSessions(): SessionsApi {
       )
 
       const queue = queueRef.current
-      if (event.id !== queue.activeId) return
+      if (!queue || event.id !== queue.activeId) return
 
       if (event.type === 'exit') {
+        queue.exitCodes.push(event.exitCode)
         if (event.exitCode === 0) {
+          const stepIndex = queue.exitCodes.length
           const next = queue.pending.shift()
-          queue.activeId = next ? startCommand(next) : null
+          if (next) {
+            queue.activeId = startCommand(next, {
+              ...queue.metas[stepIndex],
+              batchId: queue.batchId,
+              input: queue.input
+            })
+          } else {
+            finishSequence(true, false)
+          }
         } else {
-          // Abort the rest of the plan so a failed step can't cascade.
           const abandoned = queue.pending.length
           queue.pending = []
           queue.activeId = null
@@ -80,37 +123,71 @@ export function useSessions(): SessionsApi {
               )
             )
           }
+          finishSequence(false, abandoned > 0)
         }
       } else if (event.type === 'error') {
         queue.pending = []
         queue.activeId = null
+        finishSequence(false, true)
       }
     })
-  }, [startCommand])
+  }, [startCommand, finishSequence])
 
   const run = useCallback(
-    (command: string) => {
+    (command: string, meta?: RunMeta) => {
       const trimmed = command.trim()
       if (!trimmed) return
-      startCommand(trimmed)
+      const batchId = meta?.batchId ?? crypto.randomUUID()
+      queueRef.current = {
+        pending: [],
+        activeId: null,
+        batchId,
+        input: meta?.input,
+        commands: [trimmed],
+        exitCodes: [],
+        metas: [meta ?? {}],
+        plan: null
+      }
+      queueRef.current.activeId = startCommand(trimmed, { ...meta, batchId })
     },
     [startCommand]
   )
 
   const runSequence = useCallback(
-    (commands: string[]) => {
+    (
+      commands: string[],
+      meta?: Omit<RunMeta, 'riskLevel' | 'explanation'> & { plan?: IntentPlan }
+    ) => {
       const cleaned = commands.map((command) => command.trim()).filter(Boolean)
       if (cleaned.length === 0) return
+      const batchId = meta?.batchId ?? crypto.randomUUID()
+      const plan = meta?.plan ?? null
+      const metas: RunMeta[] = cleaned.map((_command, index) => ({
+        batchId,
+        input: meta?.input ?? plan?.input,
+        provider: meta?.provider ?? plan?.provider,
+        model: meta?.model ?? plan?.model,
+        riskLevel: plan?.commands[index]?.riskLevel,
+        explanation: plan?.commands[index]?.explanation ?? plan?.commands[index]?.reason ?? undefined
+      }))
       const [first, ...rest] = cleaned
-      queueRef.current = { pending: rest, activeId: null }
-      queueRef.current.activeId = startCommand(first)
+      queueRef.current = {
+        pending: rest,
+        activeId: null,
+        batchId,
+        input: meta?.input ?? plan?.input,
+        commands: cleaned,
+        exitCodes: [],
+        metas,
+        plan
+      }
+      queueRef.current.activeId = startCommand(first, metas[0])
     },
     [startCommand]
   )
 
   const kill = useCallback((id: string) => {
-    // Killing a step also cancels whatever was queued behind it.
-    if (queueRef.current.activeId === id) {
+    if (queueRef.current?.activeId === id) {
       queueRef.current.pending = []
     }
     window.mynah.killCommand(id)
