@@ -18,6 +18,7 @@ import {
   type MynahSettings,
   type RunCommandRequest,
   type RunMeta,
+  type TerminalGeometry,
   type TranscribeResult
 } from '../shared/types'
 
@@ -147,7 +148,9 @@ if (!app.requestSingleInstanceLock()) {
       console.warn(`[mynah] failed to register global hotkey ${HOTKEY} (already in use?)`)
     }
 
-    ipcMain.on(IPC.runCommand, (_event, id: string, command: string, meta?: RunMeta) => {
+    ipcMain.on(
+      IPC.runCommand,
+      (_event, id: string, command: string, meta?: RunMeta, pty?: TerminalGeometry) => {
       const runMeta = meta ?? {}
       if (handleDirectoryChange(id, command, runMeta)) return
 
@@ -159,11 +162,24 @@ if (!app.requestSingleInstanceLock()) {
         output: ''
       })
 
-      const request: RunCommandRequest = { type: 'run', id, command, cwd: settingsStore.cwd }
+      const request: RunCommandRequest = {
+        type: 'run',
+        id,
+        command,
+        cwd: settingsStore.cwd,
+        pty
+      }
       daemon.send(request)
-    })
+      }
+    )
     ipcMain.on(IPC.killCommand, (_event, id: string) => {
       daemon.send({ type: 'kill', id })
+    })
+    ipcMain.on(IPC.writeCommand, (_event, id: string, data: string) => {
+      daemon.send({ type: 'write', id, data: String(data ?? '') })
+    })
+    ipcMain.on(IPC.resizeCommand, (_event, id: string, pty) => {
+      daemon.send({ type: 'resize', id, pty })
     })
     ipcMain.on(IPC.hideWindow, () => hud.finalizeHide())
     ipcMain.on(IPC.recording, (_event, recording: boolean) => {

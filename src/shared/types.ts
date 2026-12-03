@@ -16,6 +16,8 @@ export interface RunCommandRequest {
   command: string
   /** Working directory; defaults to the user's home directory. */
   cwd?: string
+  /** Initial PTY geometry derived from the visible output pane. */
+  pty?: TerminalGeometry
 }
 
 export interface KillCommandRequest {
@@ -23,7 +25,35 @@ export interface KillCommandRequest {
   id: string
 }
 
-export type DaemonRequest = RunCommandRequest | KillCommandRequest
+export interface WriteCommandRequest {
+  type: 'write'
+  id: string
+  data: string
+}
+
+export interface ResizeCommandRequest {
+  type: 'resize'
+  id: string
+  pty: TerminalGeometry
+}
+
+export type DaemonRequest =
+  | RunCommandRequest
+  | KillCommandRequest
+  | WriteCommandRequest
+  | ResizeCommandRequest
+
+export interface TerminalGeometry {
+  cols: number
+  rows: number
+}
+
+export interface WindowBounds {
+  width: number
+  height: number
+  x?: number
+  y?: number
+}
 
 /** Optional metadata the renderer attaches so the activity log is richer. */
 export interface RunMeta {
@@ -92,6 +122,8 @@ export interface MynahSettings {
   ttsMuted: boolean
   /** Master switch for spoken confirmations. */
   ttsEnabled: boolean
+  /** Last HUD bounds for restore on next launch. */
+  windowBounds?: WindowBounds
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +232,8 @@ export interface ActivityPage {
 export const IPC = {
   runCommand: 'mynah:run-command',
   killCommand: 'mynah:kill-command',
+  writeCommand: 'mynah:write-command',
+  resizeCommand: 'mynah:resize-command',
   daemonEvent: 'mynah:daemon-event',
   hideWindow: 'mynah:hide-window',
   visibility: 'mynah:visibility',
@@ -230,8 +264,10 @@ export const IPC = {
 // ---------------------------------------------------------------------------
 
 export interface MynahApi {
-  runCommand(id: string, command: string, meta?: RunMeta): void
+  runCommand(id: string, command: string, meta?: RunMeta, pty?: TerminalGeometry): void
   killCommand(id: string): void
+  writeCommand(id: string, data: string): void
+  resizeCommand(id: string, pty: TerminalGeometry): void
   onDaemonEvent(callback: (event: DaemonEvent) => void): () => void
   hideWindow(): void
   onVisibilityChange(callback: (visible: boolean) => void): () => void

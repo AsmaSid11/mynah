@@ -6,7 +6,7 @@ import { useSessions, type SequenceResult } from './hooks/useSessions'
 export default function App(): React.JSX.Element {
   const [visible, setVisible] = useState(true)
   const [lastSequence, setLastSequence] = useState<SequenceResult | null>(null)
-  const { sessions, run, runSequence, kill, clear } = useSessions({
+  const { sessions, run, runSequence, kill, write, interrupt, clear, setTerminalGeometry } = useSessions({
     onSequenceComplete: setLastSequence
   })
 
@@ -28,7 +28,10 @@ export default function App(): React.JSX.Element {
           onRun={run}
           onRunSequence={runSequence}
           onKill={kill}
+          onWrite={write}
+          onInterrupt={interrupt}
           onClear={clear}
+          onViewportSizeChange={setTerminalGeometry}
           lastSequence={lastSequence}
         />
       )}

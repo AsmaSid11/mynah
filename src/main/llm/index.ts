@@ -9,6 +9,7 @@ import {
   planWithOllama,
   planWithOpenai,
   planWithSarvam,
+  withEmptyCompletionRetry,
   type ProviderResponse
 } from './providers'
 import type {
@@ -111,7 +112,9 @@ export async function planIntent(input: string): Promise<IntentPlan> {
 
   const context = promptContext()
   const startedAt = Date.now()
-  const response = await callProvider(caps.preferred, trimmed, context)
+  const response = await withEmptyCompletionRetry(() =>
+    callProvider(caps.preferred!, trimmed, context)
+  )
   const raw = parsePlanResponse(response.text)
 
   const commands: PlannedCommand[] = raw.commands.map((entry) => {

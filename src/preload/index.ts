@@ -11,15 +11,20 @@ import {
   type RunMeta,
   type SpeakResult,
   type SttCapabilities,
+  type TerminalGeometry,
   type TranscribeResult,
   type TtsCapabilities
 } from '../shared/types'
 
 const api: MynahApi = {
-  runCommand: (id, command, meta?: RunMeta) =>
-    ipcRenderer.send(IPC.runCommand, id, command, meta),
+  runCommand: (id, command, meta?: RunMeta, pty?: TerminalGeometry) =>
+    ipcRenderer.send(IPC.runCommand, id, command, meta, pty),
 
   killCommand: (id) => ipcRenderer.send(IPC.killCommand, id),
+
+  writeCommand: (id, data) => ipcRenderer.send(IPC.writeCommand, id, data),
+
+  resizeCommand: (id, pty) => ipcRenderer.send(IPC.resizeCommand, id, pty),
 
   onDaemonEvent: (callback) => {
     const listener = (_event: IpcRendererEvent, daemonEvent: DaemonEvent): void =>

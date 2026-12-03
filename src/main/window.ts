@@ -1,9 +1,12 @@
 import { join } from 'node:path'
 import { BrowserWindow, screen } from 'electron'
 import { IPC } from '../shared/types'
+import { settingsStore } from './settings'
 
 const HUD_WIDTH = 760
 const HUD_HEIGHT = 520
+const HUD_MIN_WIDTH = 680
+const HUD_MIN_HEIGHT = 460
 /** Fallback so a stuck renderer can never leave the window un-hideable. */
 const HIDE_ANIMATION_TIMEOUT_MS = 450
 
@@ -23,15 +26,22 @@ export class HudWindow {
 
   create(): BrowserWindow {
     const { workArea } = screen.getPrimaryDisplay()
+    const savedBounds = settingsStore.get().windowBounds
+    const width = savedBounds?.width ?? HUD_WIDTH
+    const height = savedBounds?.height ?? HUD_HEIGHT
+    const x = savedBounds?.x ?? Math.round(workArea.x + (workArea.width - width) / 2)
+    const y = savedBounds?.y ?? Math.round(workArea.y + workArea.height * 0.12)
 
     this.win = new BrowserWindow({
-      width: HUD_WIDTH,
-      height: HUD_HEIGHT,
-      x: Math.round(workArea.x + (workArea.width - HUD_WIDTH) / 2),
-      y: Math.round(workArea.y + workArea.height * 0.12),
+      width,
+      height,
+      x,
+      y,
       show: false,
       frame: false,
-      resizable: false,
+      resizable: true,
+      minWidth: HUD_MIN_WIDTH,
+      minHeight: HUD_MIN_HEIGHT,
       maximizable: false,
       fullscreenable: false,
       alwaysOnTop: true,
@@ -47,6 +57,8 @@ export class HudWindow {
     })
 
     this.win.setAlwaysOnTop(true, 'pop-up-menu')
+    this.win.on('moved', () => this.persistBounds())
+    this.win.on('resized', () => this.persistBounds())
 
     // Auto-hide when the HUD loses focus, launcher-style. Skipped while
     // recording (OS mic prompt / focus loss) or when DevTools are focused.
@@ -117,5 +129,11 @@ export class HudWindow {
       clearTimeout(this.hideTimer)
       this.hideTimer = null
     }
+  }
+
+  private persistBounds(): void {
+    if (!this.win) return
+    const bounds = this.win.getBounds()
+    settingsStore.setWindowBounds(bounds)
   }
 }

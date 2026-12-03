@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'no
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { app } from 'electron'
-import type { MynahSettings } from '../shared/types'
+import type { MynahSettings, WindowBounds } from '../shared/types'
 
 const DEFAULTS: MynahSettings = {
   cwd: '',
@@ -33,7 +33,8 @@ class SettingsStore {
         this.settings = {
           cwd,
           ttsMuted: Boolean(parsed.ttsMuted),
-          ttsEnabled: parsed.ttsEnabled !== false
+          ttsEnabled: parsed.ttsEnabled !== false,
+          windowBounds: sanitizeWindowBounds(parsed.windowBounds)
         }
       } else {
         this.settings = { ...DEFAULTS, cwd: fallbackCwd }
@@ -73,6 +74,11 @@ class SettingsStore {
 
   setTtsEnabled(enabled: boolean): MynahSettings {
     return this.patch({ ttsEnabled: enabled })
+  }
+
+  setWindowBounds(bounds: WindowBounds): MynahSettings {
+    const windowBounds = sanitizeWindowBounds(bounds)
+    return windowBounds ? this.patch({ windowBounds }) : this.settings
   }
 
   onChange(listener: (settings: MynahSettings) => void): () => void {
@@ -137,3 +143,23 @@ export function parseCdCommand(command: string): { target: string } | null {
 }
 
 export const settingsStore = new SettingsStore()
+
+function sanitizeWindowBounds(bounds: unknown): WindowBounds | undefined {
+  if (!bounds || typeof bounds !== 'object') return undefined
+  const candidate = bounds as Partial<WindowBounds>
+  const width = Number(candidate.width)
+  const height = Number(candidate.height)
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 640 || height < 420) {
+    return undefined
+  }
+
+  const sanitized: WindowBounds = {
+    width: Math.round(width),
+    height: Math.round(height)
+  }
+
+  if (Number.isFinite(candidate.x)) sanitized.x = Math.round(candidate.x!)
+  if (Number.isFinite(candidate.y)) sanitized.y = Math.round(candidate.y!)
+
+  return sanitized
+}

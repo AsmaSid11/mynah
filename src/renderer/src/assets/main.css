@@ -51,3 +51,15 @@ body {
 *::-webkit-scrollbar-thumb:hover {
   background: rgb(255 184 0 / 0.45);
 }
+
+
+/* Real terminal pane fills the available HUD output area */
+.xterm {
+  height: 100%;
+}
+.xterm .xterm-viewport {
+  overflow-y: auto !important;
+}
+.xterm .xterm-screen {
+  height: 100%;
+}

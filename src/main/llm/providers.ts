@@ -7,6 +7,8 @@ export interface ProviderResponse {
   model: string
 }
 
+const EMPTY_COMPLETION_ERROR = /returned an empty completion/i
+
 async function postJson(
   url: string,
   headers: Record<string, string>,
@@ -47,6 +49,18 @@ function firstChoice(payload: unknown, provider: string): string {
     throw new Error(`${provider} returned an empty completion`)
   }
   return content
+}
+
+export async function withEmptyCompletionRetry<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return await task()
+  } catch (error) {
+    if (!(error instanceof Error) || !EMPTY_COMPLETION_ERROR.test(error.message)) {
+      throw error
+    }
+  }
+
+  return task()
 }
 
 function messages(input: string, context: PromptContext): { role: string; content: string }[] {

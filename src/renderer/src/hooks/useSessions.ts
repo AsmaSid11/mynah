@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DaemonEvent, IntentPlan, RunMeta } from '../../../shared/types'
+import type { DaemonEvent, IntentPlan, RunMeta, TerminalGeometry } from '../../../shared/types'
 
 export type SessionStatus = 'running' | 'success' | 'failed' | 'error'
 
@@ -44,7 +44,10 @@ export interface SessionsApi {
   run: (command: string, meta?: RunMeta) => void
   runSequence: (commands: string[], meta?: Omit<RunMeta, 'riskLevel' | 'explanation'> & { plan?: IntentPlan }) => void
   kill: (id: string) => void
+  write: (id: string, data: string) => void
+  interrupt: (id: string) => void
   clear: () => void
+  setTerminalGeometry: (geometry: TerminalGeometry) => void
 }
 
 interface UseSessionsOptions {
@@ -53,6 +56,9 @@ interface UseSessionsOptions {
 
 export function useSessions(options: UseSessionsOptions = {}): SessionsApi {
   const [sessions, setSessions] = useState<CommandSession[]>([])
+  const sessionsRef = useRef<CommandSession[]>([])
+  sessionsRef.current = sessions
+  const terminalGeometryRef = useRef<TerminalGeometry>({ cols: 80, rows: 24 })
   const queueRef = useRef<{
     pending: string[]
     activeId: string | null
@@ -70,7 +76,7 @@ export function useSessions(options: UseSessionsOptions = {}): SessionsApi {
   const startCommand = useCallback((command: string, meta?: RunMeta): string => {
     const id = crypto.randomUUID()
     setSessions((prev) => [...prev, { id, command, output: '', status: 'running' }])
-    window.mynah.runCommand(id, command, meta)
+    window.mynah.runCommand(id, command, meta, terminalGeometryRef.current)
     return id
   }, [])
 
@@ -197,5 +203,23 @@ export function useSessions(options: UseSessionsOptions = {}): SessionsApi {
     setSessions((prev) => prev.filter((session) => session.status === 'running'))
   }, [])
 
-  return { sessions, run, runSequence, kill, clear }
+  const write = useCallback((id: string, data: string) => {
+    if (!data) return
+    window.mynah.writeCommand(id, data)
+  }, [])
+
+  const interrupt = useCallback((id: string) => {
+    window.mynah.writeCommand(id, '\u0003')
+  }, [])
+
+  const setTerminalGeometry = useCallback((geometry: TerminalGeometry) => {
+    terminalGeometryRef.current = geometry
+    for (const session of sessionsRef.current) {
+      if (session.status === 'running') {
+        window.mynah.resizeCommand(session.id, geometry)
+      }
+    }
+  }, [])
+
+  return { sessions, run, runSequence, kill, write, interrupt, clear, setTerminalGeometry }
 }

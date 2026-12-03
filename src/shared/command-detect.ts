@@ -159,9 +159,13 @@ export function friendlyLlmError(raw: string): string {
   const text = raw.trim()
   if (/timed out/i.test(text)) return 'Model timed out — try again, or set MYNAH_LLM_MODEL=sarvam-30b'
   if (/403|invalid.?api.?key|authentication/i.test(text)) return 'LLM API key rejected — check SARVAM_API_KEY in .env'
+  if (/402|insufficient.?quota|no.?credits?|billing/i.test(text)) {
+    return 'Sarvam has no credits available — top up billing or check your plan, then retry'
+  }
   if (/429|rate.?limit|quota/i.test(text)) return 'LLM rate limit hit — wait a moment and retry'
   if (/ECONNREFUSED|fetch failed|ENOTFOUND/i.test(text)) return 'Cannot reach the LLM — check network / Ollama'
   if (/No LLM provider/i.test(text)) return text
+  if (/empty completion/i.test(text)) return 'Model returned an empty reply twice — please retry'
   if (text.length > 140) return `${text.slice(0, 137)}…`
   return text
 }

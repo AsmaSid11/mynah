@@ -17,10 +17,16 @@ parentPort.on('message', (messageEvent) => {
 
   switch (request.type) {
     case 'run':
-      manager.run(request.id, request.command, request.cwd)
+      manager.run(request.id, request.command, request.cwd, request.pty)
       break
     case 'kill':
       manager.kill(request.id)
+      break
+    case 'write':
+      manager.write(request.id, request.data)
+      break
+    case 'resize':
+      manager.resize(request.id, request.pty)
       break
   }
 })

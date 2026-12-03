@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import * as pty from 'node-pty'
-import type { DaemonEvent } from '../shared/types'
+import type { DaemonEvent, TerminalGeometry } from '../shared/types'
 
 interface PtySession {
   proc: pty.IPty
@@ -17,20 +17,22 @@ export class PtyManager {
 
   constructor(private readonly emit: (event: DaemonEvent) => void) {}
 
-  run(id: string, command: string, cwd?: string): void {
+  run(id: string, command: string, cwd?: string, geometry?: TerminalGeometry): void {
     const isWindows = process.platform === 'win32'
     const shell = isWindows ? 'powershell.exe' : (process.env.SHELL ?? 'bash')
     const args = isWindows
       ? ['-NoLogo', '-NoProfile', '-Command', command]
       : ['-lc', command]
+    const cols = clamp(geometry?.cols, 40, 240, 80)
+    const rows = clamp(geometry?.rows, 12, 80, 24)
 
     const startedAt = Date.now()
     let proc: pty.IPty
     try {
       proc = pty.spawn(shell, args, {
         name: 'xterm-256color',
-        cols: 100,
-        rows: 40,
+        cols,
+        rows,
         cwd: cwd ?? homedir(),
         env: process.env as Record<string, string>
       })
@@ -63,9 +65,33 @@ export class PtyManager {
     }
   }
 
+  write(id: string, data: string): void {
+    const session = this.sessions.get(id)
+    if (!session || !data) return
+    session.proc.write(data)
+  }
+
+  resize(id: string, geometry: TerminalGeometry): void {
+    const session = this.sessions.get(id)
+    if (!session) return
+    const cols = clamp(geometry.cols, 40, 240, 80)
+    const rows = clamp(geometry.rows, 12, 80, 24)
+    session.proc.resize(cols, rows)
+  }
+
   disposeAll(): void {
     for (const id of this.sessions.keys()) {
       this.kill(id)
     }
   }
+}
+
+function clamp(
+  value: number | undefined,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.max(min, Math.min(max, Math.floor(value!)))
 }

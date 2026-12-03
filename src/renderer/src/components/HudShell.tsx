@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import type { CommandSession, SequenceResult } from '../hooks/useSessions'
-import type { IntentPlan } from '../../../shared/types'
+import type { IntentPlan, TerminalGeometry } from '../../../shared/types'
 import { useVoiceCapture } from '../hooks/useVoiceCapture'
 import { useIntent } from '../hooks/useIntent'
 import { useSettings } from '../hooks/useSettings'
@@ -21,7 +21,10 @@ interface HudShellProps {
     meta?: { input?: string; provider?: string; model?: string; plan?: IntentPlan }
   ) => void
   onKill: (id: string) => void
+  onWrite: (id: string, data: string) => void
+  onInterrupt: (id: string) => void
   onClear: () => void
+  onViewportSizeChange: (geometry: TerminalGeometry) => void
   /** Latest sequence completion from useSessions — triggers TTS. */
   lastSequence: SequenceResult | null
 }
@@ -31,7 +34,10 @@ export function HudShell({
   onRun,
   onRunSequence,
   onKill,
+  onWrite,
+  onInterrupt,
   onClear,
+  onViewportSizeChange,
   lastSequence
 }: HudShellProps): React.JSX.Element {
   const inputRef = useRef<CommandInputHandle>(null)
@@ -144,7 +150,13 @@ export function HudShell({
         </div>
       </header>
 
-      <OutputStream sessions={sessions} onKill={onKill} />
+      <OutputStream
+        sessions={sessions}
+        onKill={onKill}
+        onWrite={onWrite}
+        onInterrupt={onInterrupt}
+        onViewportSizeChange={onViewportSizeChange}
+      />
 
       <AnimatePresence initial={false}>
         {intent.status === 'preview' && intent.plan && (

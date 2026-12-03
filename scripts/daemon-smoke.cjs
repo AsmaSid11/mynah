@@ -20,7 +20,7 @@ function fail(message) {
 
 app.whenReady().then(() => {
   const daemon = utilityProcess.fork(DAEMON_PATH, [], { serviceName: 'mynah-daemon-smoke' })
-  const results = { echo: false, streaming: false, exitCode: false, kill: false }
+  const results = { echo: false, streaming: false, stdin: false, exitCode: false, kill: false }
   const outputs = new Map() // id -> { chunks: number, data: string }
 
   const overallTimer = setTimeout(() => fail(`timed out after ${TIMEOUT_MS}ms: ${JSON.stringify(results)}`), TIMEOUT_MS)
@@ -59,7 +59,19 @@ app.whenReady().then(() => {
           } else {
             return fail(`stream: chunks=${record.chunks} exit=${event.exitCode} duration=${event.durationMs}`)
           }
-          // Chain test 3: non-zero exit code
+          // Chain test 3: stdin into a running PTY
+          run('stdin', '$value = Read-Host "Prompt"; Write-Output "stdin-ok:$value"')
+          setTimeout(() => daemon.postMessage({ type: 'write', id: 'stdin', data: 'mynah\r' }), 1200)
+          break
+
+        case 'stdin':
+          if (record.data.includes('stdin-ok:mynah') && event.exitCode === 0) {
+            results.stdin = true
+            console.log(`PASS stdin: interactive input reached PTY (${event.durationMs}ms)`)
+          } else {
+            return fail(`stdin: exit=${event.exitCode}, output=${JSON.stringify(record.data.slice(0, 200))}`)
+          }
+          // Chain test 4: non-zero exit code
           run('failing', 'exit 7')
           break
 
@@ -70,7 +82,7 @@ app.whenReady().then(() => {
           } else {
             return fail(`failing command reported exit 0`)
           }
-          // Chain test 4: kill a long-running command
+          // Chain test 5: kill a long-running command
           run('longrun', 'ping -n 60 127.0.0.1')
           setTimeout(() => daemon.postMessage({ type: 'kill', id: 'longrun' }), 1500)
           break
